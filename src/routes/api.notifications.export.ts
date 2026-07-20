@@ -1,7 +1,7 @@
 // Server-side CSV export for the notification delivery log.
 // Applies the same filters the /notifications page uses. Admin-only.
 import { createFileRoute } from "@tanstack/react-router";
-import { getCookie, getRequest } from "@tanstack/react-start/server";
+import { getCookie } from "@tanstack/react-start/server";
 
 function esc(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -15,15 +15,8 @@ export const Route = createFileRoute("/api/notifications/export")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const req = getRequest();
-        const host = req.headers.get("host");
-        const origin = req.headers.get("origin");
-        const referer = req.headers.get("referer");
-        if (host) {
-          const expected = `//${host}`;
-          const ok = (origin && origin.endsWith(expected)) || (referer && referer.includes(expected));
-          if (!ok) return new Response("Forbidden", { status: 403 });
-        }
+        const { isSameOriginRequest } = await import("@/lib/auth.server");
+        if (!isSameOriginRequest()) return new Response("Forbidden", { status: 403 });
 
         const sid = getCookie("dcms_sid");
         if (!sid) return new Response("Unauthorized", { status: 401 });

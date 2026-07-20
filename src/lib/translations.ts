@@ -285,7 +285,7 @@ const extraEn = {
   print_pdf: "Print / PDF",
   count: "Count",
   stock_value: "Stock Value",
-  default_admin_created: "Default admin created — username: admin, password: admin123 (change immediately).",
+  default_admin_created: "Default admin user created. Sign in with the password you set during installation.",
 } as const;
 
 const extraAr = {
@@ -349,7 +349,7 @@ const extraAr = {
   print_pdf: "طباعة / PDF",
   count: "العدد",
   stock_value: "قيمة المخزون",
-  default_admin_created: "تم إنشاء مدير افتراضي — المستخدم: admin، كلمة المرور: admin123 (يرجى تغييرها فوراً).",
+  default_admin_created: "تم إنشاء حساب المدير. سجّل الدخول بكلمة المرور التي حددتها أثناء التثبيت.",
 } as const;
 
 const extraEn2 = {
@@ -2497,5 +2497,44 @@ const extraAr34 = {
 
 Object.assign(translations.en, extraEn34);
 Object.assign(translations.ar, extraAr34);
+
+const extraEn35 = {
+  install_title: "First-Time Setup",
+  install_desc: "Configure your MySQL database and create the administrator account to get started.",
+  install_db_section: "Database connection",
+  install_db_host: "Host",
+  install_db_port: "Port",
+  install_db_user: "Username",
+  install_db_password: "Password",
+  install_db_name: "Database name",
+  install_test_connection: "Test connection",
+  install_admin_section: "Administrator account",
+  install_admin_desc: "The main admin username is fixed as admin. Choose a secure password.",
+  install_confirm_password: "Confirm password",
+  install_finish: "Install & create database",
+  install_success: "Installation complete. Sign in with your admin account.",
+  install_password_mismatch: "Passwords do not match",
+} as const;
+
+const extraAr35 = {
+  install_title: "الإعداد الأولي",
+  install_desc: "اضبط اتصال MySQL وأنشئ حساب المسؤول للبدء.",
+  install_db_section: "اتصال قاعدة البيانات",
+  install_db_host: "المضيف",
+  install_db_port: "المنفذ",
+  install_db_user: "اسم المستخدم",
+  install_db_password: "كلمة المرور",
+  install_db_name: "اسم قاعدة البيانات",
+  install_test_connection: "اختبار الاتصال",
+  install_admin_section: "حساب المسؤول",
+  install_admin_desc: "اسم المستخدم الرئيسي هو admin. اختر كلمة مرور آمنة.",
+  install_confirm_password: "تأكيد كلمة المرور",
+  install_finish: "تثبيت وإنشاء قاعدة البيانات",
+  install_success: "اكتمل التثبيت. سجّل الدخول بحساب المسؤول.",
+  install_password_mismatch: "كلمتا المرور غير متطابقتين",
+} as const;
+
+Object.assign(translations.en, extraEn35);
+Object.assign(translations.ar, extraAr35);
 
 export type ExtraKey = keyof typeof extraEn;

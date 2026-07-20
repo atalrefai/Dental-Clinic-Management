@@ -5,6 +5,8 @@ import { z } from "zod";
 // SYSTEM: MIGRATION / SEED / ROLLBACK / BACKUP
 // ============================================================
 export const getSchemaStatus = createServerFn({ method: "GET" }).handler(async () => {
+  const { requireUser } = await import("../auth.server");
+  await requireUser(["admin"]);
   const { getMigrationStatus, ping } = await import("../schema.server");
   await ping();
   return getMigrationStatus();
@@ -13,15 +15,7 @@ export const getSchemaStatus = createServerFn({ method: "GET" }).handler(async (
 export const runFullMigration = createServerFn({ method: "POST" }).handler(async () => {
   const { assertSameOrigin, requireUser, logAudit } = await import("../auth.server");
   assertSameOrigin();
-  try {
-    await requireUser(["admin"]);
-  } catch {
-    const { q } = await import("../mysql.server");
-    const [row] = await q<{ c: number }>(
-      "SELECT COUNT(*) as c FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users'",
-    );
-    if (Number(row?.c ?? 0) > 0) throw new Error("UNAUTHORIZED");
-  }
+  await requireUser(["admin"]);
   const { initSchema } = await import("../schema.server");
   const r = await initSchema();
   await logAudit("migrate", "system", null, { tables: r.tables, seeded: !!r.seeded }).catch(() => {});
@@ -50,7 +44,8 @@ export const rollbackAllTables = createServerFn({ method: "POST" })
   });
 
 export const exportDatabaseBackupFn = createServerFn({ method: "GET" }).handler(async () => {
-  const { requireUser, logAudit } = await import("../auth.server");
+  const { requireUser, logAudit, assertSameOrigin } = await import("../auth.server");
+  assertSameOrigin();
   await requireUser(["admin"]);
   const { exportDatabaseBackup } = await import("../backup.server");
   const backup = await exportDatabaseBackup();
@@ -88,7 +83,8 @@ export const importDatabaseBackupFn = createServerFn({ method: "POST" })
   });
 
 export const getSchemaSqlExport = createServerFn({ method: "GET" }).handler(async () => {
-  const { requireUser } = await import("../auth.server");
+  const { requireUser, assertSameOrigin } = await import("../auth.server");
+  assertSameOrigin();
   await requireUser(["admin"]);
   const { exportSchemaSqlDocument } = await import("../schema.server");
   return { sql: exportSchemaSqlDocument() };

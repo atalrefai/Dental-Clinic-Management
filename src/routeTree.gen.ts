@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as InstallRouteImport } from './routes/install'
+import { Route as FaviconDoticoRouteImport } from './routes/favicon[.]ico'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppUsersRouteImport } from './routes/_app.users'
@@ -42,6 +44,16 @@ import { Route as AppClaimsPackIdRouteImport } from './routes/_app.claims.pack.$
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InstallRoute = InstallRouteImport.update({
+  id: '/install',
+  path: '/install',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FaviconDoticoRoute = FaviconDoticoRouteImport.update({
+  id: '/favicon.ico',
+  path: '/favicon.ico',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppRoute = AppRouteImport.update({
@@ -186,6 +198,8 @@ const AppClaimsPackIdRoute = AppClaimsPackIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/favicon.ico': typeof FaviconDoticoRoute
+  '/install': typeof InstallRoute
   '/login': typeof LoginRoute
   '/appointments': typeof AppAppointmentsRoute
   '/audit': typeof AppAuditRoute
@@ -216,6 +230,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/favicon.ico': typeof FaviconDoticoRoute
+  '/install': typeof InstallRoute
   '/login': typeof LoginRoute
   '/appointments': typeof AppAppointmentsRoute
   '/audit': typeof AppAuditRoute
@@ -245,6 +261,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
+  '/favicon.ico': typeof FaviconDoticoRoute
+  '/install': typeof InstallRoute
   '/login': typeof LoginRoute
   '/_app/appointments': typeof AppAppointmentsRoute
   '/_app/audit': typeof AppAuditRoute
@@ -277,6 +295,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/favicon.ico'
+    | '/install'
     | '/login'
     | '/appointments'
     | '/audit'
@@ -307,6 +327,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/favicon.ico'
+    | '/install'
     | '/login'
     | '/appointments'
     | '/audit'
@@ -335,6 +357,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
+    | '/favicon.ico'
+    | '/install'
     | '/login'
     | '/_app/appointments'
     | '/_app/audit'
@@ -367,6 +391,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  FaviconDoticoRoute: typeof FaviconDoticoRoute
+  InstallRoute: typeof InstallRoute
   LoginRoute: typeof LoginRoute
   ApiAuditExportRoute: typeof ApiAuditExportRoute
   ApiClaimsExportXmlRoute: typeof ApiClaimsExportXmlRoute
@@ -380,6 +406,20 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/install': {
+      id: '/install'
+      path: '/install'
+      fullPath: '/install'
+      preLoaderRoute: typeof InstallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/favicon.ico': {
+      id: '/favicon.ico'
+      path: '/favicon.ico'
+      fullPath: '/favicon.ico'
+      preLoaderRoute: typeof FaviconDoticoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app': {
@@ -668,6 +708,8 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  FaviconDoticoRoute: FaviconDoticoRoute,
+  InstallRoute: InstallRoute,
   LoginRoute: LoginRoute,
   ApiAuditExportRoute: ApiAuditExportRoute,
   ApiClaimsExportXmlRoute: ApiClaimsExportXmlRoute,

@@ -1,23 +1,38 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate, useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { login } from "@/lib/dcms.functions";
+import { getInstallStatusFn } from "@/lib/functions/install.functions";
+import { isSafeRedirectPath } from "@/lib/safe-redirect";
 import { useI18n } from "@/lib/i18n";
 import { useBranding } from "@/lib/use-branding";
 import { SidebarBrandHeader } from "@/components/SidebarBrandHeader";
 import { Button, Card, Field, Input } from "@/components/ui-kit";
-import { Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 
-export const Route = createFileRoute("/login")({ component: LoginPage });
+export const Route = createFileRoute("/login")({
+  beforeLoad: async () => {
+    const status = await getInstallStatusFn();
+    if (status.needsInstall) {
+      throw redirect({ to: "/install" });
+    }
+  },
+  component: LoginPage,
+  validateSearch: (search: Record<string, unknown>) => ({
+    installed: typeof search.installed === "string" ? search.installed : undefined,
+    redirect: typeof search.redirect === "string" ? search.redirect : undefined,
+  }),
+});
 
 function LoginPage() {
   const { t, lang, toggle, dir } = useI18n();
   const { name: appName, tagline: appTagline, logoDataUrl } = useBranding();
   const nav = useNavigate();
   const qc = useQueryClient();
+  const search = useSearch({ from: "/login" });
   const doLogin = useServerFn(login);
-  const [u, setU] = useState("admin");
+  const [u, setU] = useState("");
   const [p, setP] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
@@ -26,7 +41,8 @@ function LoginPage() {
     onSuccess: async (res) => {
       if (!res.ok) { setErr(res.error); return; }
       await qc.invalidateQueries({ queryKey: ["currentUser"] });
-      nav({ to: "/dashboard" });
+      const target = isSafeRedirectPath(search.redirect) ? search.redirect : "/dashboard";
+      nav({ to: target });
     },
     onError: (e: Error) => setErr(e.message),
   });
@@ -50,6 +66,12 @@ function LoginPage() {
             <div className="text-lg font-semibold">{t("welcome_back")}</div>
             <div className="text-sm text-muted-foreground">{t("sign_in_prompt")}</div>
           </div>
+          {search.installed === "1" && (
+            <div className="mb-4 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success flex items-center gap-2">
+              <CheckCircle2 size={16} />
+              {t("install_success")}
+            </div>
+          )}
           <form
             className="space-y-3"
             onSubmit={(e) => { e.preventDefault(); setErr(null); mut.mutate({ username: u, password: p }); }}
@@ -70,9 +92,6 @@ function LoginPage() {
               {t("login")}
             </Button>
           </form>
-          <div className="mt-4 text-[11px] text-muted-foreground text-center">
-            admin / admin123
-          </div>
         </Card>
       </div>
     </div>

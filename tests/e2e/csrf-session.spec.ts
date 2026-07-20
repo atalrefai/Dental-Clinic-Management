@@ -2,7 +2,7 @@ import { test, expect, request as pwRequest } from "@playwright/test";
 
 const USER = process.env.E2E_USER ?? "admin";
 const PASS = process.env.E2E_PASS ?? "admin123";
-const BASE = process.env.E2E_BASE_URL ?? "http://localhost:8080";
+const BASE = process.env.E2E_BASE_URL ?? "http://localhost:5173";
 
 test.describe("CSRF & session expiration", () => {
   test("rejects mutating server-fn calls from a foreign origin", async () => {

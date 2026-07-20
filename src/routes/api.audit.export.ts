@@ -2,7 +2,7 @@
 // so large filtered result sets download reliably from the browser.
 // Auth: same admin cookie used by the app. Same-origin required.
 import { createFileRoute } from "@tanstack/react-router";
-import { getCookie, getRequest } from "@tanstack/react-start/server";
+import { getCookie } from "@tanstack/react-start/server";
 
 function esc(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -14,16 +14,8 @@ export const Route = createFileRoute("/api/audit/export")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        // Same-origin guard (defense in depth; browser download links carry Referer).
-        const req = getRequest();
-        const host = req.headers.get("host");
-        const origin = req.headers.get("origin");
-        const referer = req.headers.get("referer");
-        if (host) {
-          const expected = `//${host}`;
-          const ok = (origin && origin.endsWith(expected)) || (referer && referer.includes(expected));
-          if (!ok) return new Response("Forbidden", { status: 403 });
-        }
+        const { isSameOriginRequest } = await import("@/lib/auth.server");
+        if (!isSameOriginRequest()) return new Response("Forbidden", { status: 403 });
 
         // Session check — admin only.
         const sid = getCookie("dcms_sid");

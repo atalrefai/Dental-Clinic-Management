@@ -5,6 +5,15 @@ const POOL_KEY = Symbol.for("dcms.mysql.pool");
 
 type PoolHost = typeof globalThis & { [POOL_KEY]?: mysql.Pool };
 
+/** Close and discard the current pool (used after updating DB credentials). */
+export async function resetPool(): Promise<void> {
+  const host = globalThis as PoolHost;
+  if (host[POOL_KEY]) {
+    await host[POOL_KEY].end();
+    delete host[POOL_KEY];
+  }
+}
+
 /** Reuse one pool across Vite HMR reloads — each reload used to orphan open connections. */
 export function getPool(): mysql.Pool {
   const host = globalThis as PoolHost;

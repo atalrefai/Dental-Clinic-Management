@@ -1605,7 +1605,7 @@ export async function ensureRolePageAccess() {
   rolePageAccessReady = true;
 }
 
-export async function initSchema() {
+export async function initSchema(options?: { adminPassword?: string }) {
   for (const stmt of STATEMENTS) {
     await exec(stmt);
   }
@@ -1622,9 +1622,12 @@ export async function initSchema() {
   await ensureHrTables();
   // Seed default admin
   const existing = await q<{ c: number }>("SELECT COUNT(*) as c FROM users");
-  let seeded: { username: string; password: string } | null = null;
+  let seeded: { username: string } | null = null;
   if (Number(existing[0]?.c ?? 0) === 0) {
-    const password = "admin123";
+    if (!options?.adminPassword) {
+      throw new Error("Admin password is required for initial setup");
+    }
+    const password = options.adminPassword;
     const hash = await hashPassword(password);
     const adminUser = await exec(
       `INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, 'admin')`,
@@ -1635,7 +1638,7 @@ export async function initSchema() {
        VALUES ('System Administrator', 'Administrator', 'Administration', 'active', ?)`,
       [adminUser.insertId],
     );
-    seeded = { username: "admin", password };
+    seeded = { username: "admin" };
   } else {
     await ensureAdminEmployeeProfiles();
   }

@@ -99,7 +99,7 @@ export const APP_PAGES: PageDef[] = [
   { key: "setup", path: "/setup", labelKey: "setup", defaultRoles: ["admin"] },
 ];
 
-export const DEFAULT_RESET_PASSWORD = "123@Pass";
+export { generateRandomPassword } from "./password-utils";
 
 export function defaultRolesForPage(page: PageDef): SystemRole[] {
   return page.defaultRoles === "all" ? [...SYSTEM_ROLES] : [...page.defaultRoles];

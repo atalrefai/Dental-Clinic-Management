@@ -13,6 +13,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, PageHeader, SidePanel, Table, Textarea, Select } from "@/components/ui-kit";
 import { SidebarBrandHeader } from "@/components/SidebarBrandHeader";
+import { setBrandingFavicon } from "@/lib/branding-favicon-dom";
 import {
   Database, CheckCircle2, XCircle, Play, Sprout, Undo2, Plus, Trash2,
   Shield, Briefcase, Stethoscope, Pencil, GraduationCap, Eye, FlaskConical, FileCode2,
@@ -95,7 +96,7 @@ function DatabaseTab() {
               {migrateMut.isSuccess && (
                 <span className="text-success text-sm inline-flex items-center gap-1">
                   <CheckCircle2 size={16} />Migrated {(migrateMut.data as any).tables} tables
-                  {(migrateMut.data as any).seeded && ` · admin/${(migrateMut.data as any).seeded.password}`}
+                  {(migrateMut.data as any).seeded && " · Default admin user created"}
                 </span>
               )}
               {seedMut.isSuccess && (
@@ -1698,6 +1699,18 @@ function BrandingForm({ initial, onSave, saving, saved, t, lang }: {
   const [removeLogo, setRemoveLogo] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
 
+  const savedLogoDataUrl =
+    initial?.logo_mime && initial?.logo_base64
+      ? `data:${initial.logo_mime};base64,${initial.logo_base64}`
+      : null;
+
+  useEffect(() => {
+    return () => {
+      if (savedLogoDataUrl) setBrandingFavicon(savedLogoDataUrl, initial?.logo_mime);
+      else setBrandingFavicon("/favicon.ico");
+    };
+  }, [savedLogoDataUrl, initial?.logo_mime]);
+
   const set = (k: string, v: string) => setF((s) => ({ ...s, [k]: v }));
 
   const previewName =
@@ -1725,6 +1738,7 @@ function BrandingForm({ initial, onSave, saving, saved, t, lang }: {
       setLogoMime(file.type);
       setLogoBase64(dataUrl.split(",")[1] ?? null);
       setRemoveLogo(false);
+      setBrandingFavicon(dataUrl, file.type);
     };
     reader.readAsDataURL(file);
     e.target.value = "";
@@ -1826,6 +1840,7 @@ function BrandingForm({ initial, onSave, saving, saved, t, lang }: {
                     setLogoPreview(null);
                     setLogoBase64(null);
                     setLogoMime(null);
+                    setBrandingFavicon("/favicon.ico");
                   }}
                 >
                   <Trash2 size={14} className="mr-1" />

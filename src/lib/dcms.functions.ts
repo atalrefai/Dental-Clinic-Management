@@ -2,14 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 // ---------- System ----------
-export const setupDatabase = createServerFn({ method: "POST" }).handler(async () => {
-  const { initSchema, ping } = await import("./schema.server");
-  await ping();
-  const r = await initSchema();
-  return r;
-});
-
 export const testConnection = createServerFn({ method: "GET" }).handler(async () => {
+  const { requireUser } = await import("./auth.server");
+  await requireUser(["admin"]);
   try {
     const { ping } = await import("./schema.server");
     await ping();
@@ -71,6 +66,8 @@ const insuranceProviderSchema = z.object({
 
 export const listInsuranceProviders = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser();
   try {
     return await q<{ id: number; name: string; active: number }>(
       "SELECT id, name, active FROM insurance_providers WHERE active=1 ORDER BY name ASC",
@@ -142,6 +139,8 @@ const jobRoleSchema = z.object({
 
 export const listJobRoles = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser();
   try {
     return await q<{ id: number; name: string; active: number }>(
       "SELECT id, name, active FROM job_roles WHERE active=1 ORDER BY name ASC",
@@ -214,6 +213,8 @@ const specialtySchema = z.object({
 
 export const listSpecialties = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser();
   try {
     return await q<{ id: number; name: string; active: number }>(
       "SELECT id, name, active FROM specialties WHERE active=1 ORDER BY name ASC",
@@ -299,6 +300,8 @@ type DiagnosisRow = {
 
 export const listDiagnoses = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser();
   const { ensureDiagnosesColumns, seedUaeDentalDiagnoses } = await import("./schema.server");
   try {
     await ensureDiagnosesColumns();
@@ -418,6 +421,8 @@ export const listDiagnosisProcedures = createServerFn({ method: "POST" })
 /** Active diagnoses with their linked active procedures (for Clinical Charting). */
 export const listDiagnosesWithProcedures = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser();
   const { ensureDiagnosesColumns, ensureDiagnosisProceduresTable, seedUaeDentalDiagnoses } = await import("./schema.server");
   try {
     await ensureDiagnosesColumns();
@@ -531,6 +536,8 @@ type ClinicalMaterialRow = {
 
 export const listClinicalMaterials = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser();
   const { ensureClinicalMaterialsTable, seedClinicalMaterials } = await import("./schema.server");
   try {
     await ensureClinicalMaterialsTable();
@@ -653,20 +660,28 @@ function nullIfEmpty(v: string | null | undefined) {
 
 export const listEmployees = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  const user = await requireUser();
   const { ensureEmployeeColumns, ensureHrTables } = await import("./schema.server");
+  const baseFrom = `
+    FROM employees e
+    LEFT JOIN users u ON u.id = e.user_id
+    LEFT JOIN employees m ON m.id = e.reporting_to`;
+  const adminSelect = `
+    SELECT e.*, u.username AS login_username, u.role AS system_role, u.active AS login_active,
+           m.full_name AS manager_name`;
+  const publicSelect = `SELECT ${EMPLOYEE_PUBLIC_COLUMNS}`;
   try {
     await ensureHrTables();
     await ensureEmployeeColumns();
     return await q(
-      `SELECT e.*, u.username AS login_username, u.role AS system_role, u.active AS login_active,
-              m.full_name AS manager_name
-       FROM employees e
-       LEFT JOIN users u ON u.id = e.user_id
-       LEFT JOIN employees m ON m.id = e.reporting_to
-       ORDER BY e.created_at DESC`,
+      `${user.role === "admin" ? adminSelect : publicSelect} ${baseFrom} ORDER BY e.created_at DESC`,
     );
   } catch {
-    return q("SELECT * FROM employees ORDER BY created_at DESC");
+    if (user.role === "admin") {
+      return q("SELECT * FROM employees ORDER BY created_at DESC");
+    }
+    return q(`${publicSelect} ${baseFrom} ORDER BY e.created_at DESC`);
   }
 });
 
@@ -813,6 +828,7 @@ export const createEmployee = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { exec, q } = await import("./mysql.server");
     const { assertSameOrigin, logAudit, requireUser, hashPassword } = await import("./auth.server");
+    const { assertPasswordPolicy } = await import("./password-utils");
     const { ensureHrTables } = await import("./schema.server");
     assertSameOrigin();
     await requireUser(["admin"]);
@@ -823,7 +839,7 @@ export const createEmployee = createServerFn({ method: "POST" })
       const username = (data.username ?? "").trim();
       const password = data.password ?? "";
       if (username.length < 3) throw new Error("Username must be at least 3 characters");
-      if (password.length < 6) throw new Error("Password must be at least 6 characters");
+      assertPasswordPolicy(password);
       if (!data.system_role) throw new Error("System access role is required for login");
       const [dup] = await q<{ c: number }>(
         "SELECT COUNT(*) as c FROM users WHERE username=?",
@@ -1266,6 +1282,36 @@ async function resolveEmployeeForUser(userId: number) {
   return row ?? null;
 }
 
+async function assertTreatmentAccess(
+  user: { id: number; role: string },
+  treatmentId: number,
+): Promise<void> {
+  const { q } = await import("./mysql.server");
+  const [treatment] = await q<{ dentist_id: number | null; created_by_user_id: number | null }>(
+    "SELECT dentist_id, created_by_user_id FROM treatments WHERE id=? LIMIT 1",
+    [treatmentId],
+  );
+  if (!treatment) throw new Error("Treatment not found");
+  if (user.role === "admin" || user.role === "receptionist") return;
+  if (user.role === "dentist") {
+    const me = await resolveEmployeeForUser(user.id);
+    if (
+      me &&
+      (treatment.dentist_id === me.id || treatment.created_by_user_id === user.id)
+    ) {
+      return;
+    }
+  }
+  throw new Error("FORBIDDEN");
+}
+
+const EMPLOYEE_PUBLIC_COLUMNS = `
+  e.id, e.full_name, e.role, e.specialty, e.department, e.status, e.employee_no,
+  e.hire_date, e.user_id, e.created_at,
+  u.username AS login_username, u.role AS system_role, u.active AS login_active,
+  m.full_name AS manager_name
+`;
+
 export const createLeaveRequest = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({
@@ -1550,6 +1596,7 @@ export const createEmployeeDocument = createServerFn({ method: "POST" })
 
     let buf: Buffer | null = null;
     let size = 0;
+    let storedMime = data.mime ?? null;
     if (data.file_base64) {
       const raw = data.file_base64.includes(",")
         ? data.file_base64.split(",").pop()!
@@ -1557,6 +1604,8 @@ export const createEmployeeDocument = createServerFn({ method: "POST" })
       buf = Buffer.from(raw, "base64");
       size = buf.length;
       if (size > 4 * 1024 * 1024) throw new Error("File too large (max 4MB)");
+      const { assertAllowedHrDocMime } = await import("./upload-policy");
+      storedMime = assertAllowedHrDocMime(data.mime);
     }
 
     const r = await exec(
@@ -1566,7 +1615,7 @@ export const createEmployeeDocument = createServerFn({ method: "POST" })
       [
         data.employee_id, data.doc_type, data.title,
         nullIfEmpty(data.issue_date), nullIfEmpty(data.expiry_date), nullIfEmpty(data.notes),
-        nullIfEmpty(data.filename), nullIfEmpty(data.mime), size, buf,
+        nullIfEmpty(data.filename), storedMime, size, buf,
       ],
     );
     await logAudit("create", "employee_document", r.insertId, {
@@ -1591,7 +1640,7 @@ export const getEmployeeDocumentFile = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ id: z.number() }).parse(d))
   .handler(async ({ data }) => {
     const { q } = await import("./mysql.server");
-    const { requireUser } = await import("./auth.server");
+    const { requireUser, logAudit } = await import("./auth.server");
     const user = await requireUser();
     const [row] = await q<{
       filename: string | null; mime: string | null; data: Buffer | null; employee_id: number;
@@ -1604,6 +1653,7 @@ export const getEmployeeDocumentFile = createServerFn({ method: "GET" })
       const me = await resolveEmployeeForUser(user.id);
       if (!me || me.id !== row.employee_id) throw new Error("FORBIDDEN");
     }
+    await logAudit("download", "employee_document", data.id, { employee_id: row.employee_id });
     return {
       filename: row.filename ?? "document",
       mime: row.mime ?? "application/octet-stream",
@@ -1783,6 +1833,7 @@ export const createMyDocument = createServerFn({ method: "POST" })
 
     let buf: Buffer | null = null;
     let size = 0;
+    let storedMime = data.mime ?? null;
     if (data.file_base64) {
       const raw = data.file_base64.includes(",")
         ? data.file_base64.split(",").pop()!
@@ -1790,6 +1841,8 @@ export const createMyDocument = createServerFn({ method: "POST" })
       buf = Buffer.from(raw, "base64");
       size = buf.length;
       if (size > 4 * 1024 * 1024) throw new Error("File too large (max 4MB)");
+      const { assertAllowedHrDocMime } = await import("./upload-policy");
+      storedMime = assertAllowedHrDocMime(data.mime);
     }
 
     const r = await exec(
@@ -1799,7 +1852,7 @@ export const createMyDocument = createServerFn({ method: "POST" })
       [
         me.id, data.doc_type, data.title,
         nullIfEmpty(data.issue_date), nullIfEmpty(data.expiry_date), nullIfEmpty(data.notes),
-        nullIfEmpty(data.filename), nullIfEmpty(data.mime), size, buf,
+        nullIfEmpty(data.filename), storedMime, size, buf,
       ],
     );
     await logAudit("create", "employee_document", r.insertId, { employee_id: me.id, via: "self" });
@@ -2049,6 +2102,8 @@ const invoiceSchema = z.object({
 
 export const listInvoices = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser(["admin", "accountant", "receptionist"]);
   return q(
     `SELECT i.*, p.full_name AS patient_name FROM invoices i
      JOIN patients p ON p.id=i.patient_id ORDER BY issue_date DESC, i.id DESC LIMIT 200`,
@@ -2196,6 +2251,8 @@ const supplierSchema = z.object({
 
 export const listSuppliers = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
+  await requireUser(["admin", "inventory"]);
   return q("SELECT * FROM suppliers ORDER BY name");
 });
 
@@ -2207,6 +2264,8 @@ export const searchSuppliers = createServerFn({ method: "POST" })
   }).parse(d ?? {}))
   .handler(async ({ data }) => {
     const { q } = await import("./mysql.server");
+    const { requireUser } = await import("./auth.server");
+    await requireUser(["admin", "inventory"]);
     const pageSize = data.page_size;
     const offset = (data.page - 1) * pageSize;
     const search = data.q?.trim() ? `%${data.q.trim()}%` : null;
@@ -2250,6 +2309,8 @@ export const getSupplierDetails = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.number() }).parse(d))
   .handler(async ({ data }) => {
     const { q } = await import("./mysql.server");
+    const { requireUser } = await import("./auth.server");
+    await requireUser(["admin", "inventory"]);
     const [supplier] = await q("SELECT * FROM suppliers WHERE id=?", [data.id]);
     if (!supplier) throw new Error("Supplier not found");
     const items = await q(
@@ -2305,7 +2366,9 @@ export const deleteSupplier = createServerFn({ method: "POST" })
 
 export const listInventory = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
   const { ensureInventoryOpsTables } = await import("./inventory-ops.server");
+  await requireUser(["admin", "inventory", "dentist"]);
   await ensureInventoryOpsTables();
   return q(
     `SELECT i.*, s.name AS supplier_name FROM inventory_items i
@@ -2327,6 +2390,9 @@ export const createInventoryItem = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data }) => {
     const { exec } = await import("./mysql.server");
+    const { assertSameOrigin, requireUser } = await import("./auth.server");
+    assertSameOrigin();
+    await requireUser(["admin", "inventory"]);
     const sku = data.sku || "SKU" + Date.now().toString().slice(-6);
     const r = await exec(
       `INSERT INTO inventory_items (sku, name, category, unit, quantity, reorder_level, cost, supplier_id, expiry_date)
@@ -2351,6 +2417,9 @@ export const updateInventoryItem = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data }) => {
     const { exec } = await import("./mysql.server");
+    const { assertSameOrigin, requireUser } = await import("./auth.server");
+    assertSameOrigin();
+    await requireUser(["admin", "inventory"]);
     await exec(
       `UPDATE inventory_items SET sku=?, name=?, category=?, unit=?, reorder_level=?, cost=?, supplier_id=?, expiry_date=?
        WHERE id=?`,
@@ -2367,6 +2436,9 @@ export const deleteInventoryItem = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.number() }).parse(d))
   .handler(async ({ data }) => {
     const { exec } = await import("./mysql.server");
+    const { assertSameOrigin, requireUser } = await import("./auth.server");
+    assertSameOrigin();
+    await requireUser(["admin", "inventory"]);
     await exec("DELETE FROM inventory_items WHERE id = ?", [data.id]);
     return { ok: true };
   });
@@ -2411,7 +2483,9 @@ export const adjustStock = createServerFn({ method: "POST" })
 // ---------- Payroll ----------
 export const listPayroll = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
   const { ensureHrTables } = await import("./schema.server");
+  await requireUser(["admin", "accountant"]);
   await ensureHrTables();
   return q(
     `SELECT p.*, e.full_name AS employee_name, e.role
@@ -2424,7 +2498,10 @@ export const generatePayroll = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ period: z.string().regex(/^\d{4}-\d{2}$/) }).parse(d))
   .handler(async ({ data }) => {
     const { q, exec } = await import("./mysql.server");
+    const { assertSameOrigin, requireUser, logAudit } = await import("./auth.server");
     const { ensureHrTables } = await import("./schema.server");
+    assertSameOrigin();
+    await requireUser(["admin", "accountant"]);
     await ensureHrTables();
     const emps = await q<{ id: number; salary: number }>(
       "SELECT id, salary FROM employees WHERE status='active'",
@@ -2451,6 +2528,7 @@ export const generatePayroll = createServerFn({ method: "POST" })
         created++;
       } catch { /* duplicate key -> already generated */ }
     }
+    await logAudit("generate", "payroll", null, { period: data.period, created });
     return { created, period: data.period };
   });
 
@@ -2458,7 +2536,11 @@ export const markPayrollPaid = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.number() }).parse(d))
   .handler(async ({ data }) => {
     const { exec } = await import("./mysql.server");
+    const { assertSameOrigin, requireUser, logAudit } = await import("./auth.server");
+    assertSameOrigin();
+    await requireUser(["admin", "accountant"]);
     await exec("UPDATE payroll SET status='paid', paid_on=CURDATE() WHERE id=?", [data.id]);
+    await logAudit("mark_paid", "payroll", data.id);
     return { ok: true };
   });
 
@@ -2752,6 +2834,15 @@ export const deleteTreatment = createServerFn({ method: "POST" })
 
 // ---------- Treatment attachments (clinical photos / X-rays) ----------
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_TREATMENT_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+  "application/dicom",
+  "application/dicom+json",
+]);
 
 export const listTreatmentFiles = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ treatment_id: z.number() }).parse(d))
@@ -2759,8 +2850,9 @@ export const listTreatmentFiles = createServerFn({ method: "POST" })
     const { q } = await import("./mysql.server");
     const { requireUser } = await import("./auth.server");
     const { ensureTreatmentColumns } = await import("./schema.server");
-    await requireUser();
+    const user = await requireUser();
     await ensureTreatmentColumns();
+    await assertTreatmentAccess(user, data.treatment_id);
     return q(
       `SELECT id, treatment_id, kind, filename, mime, size_bytes, note, created_at,
               storage_url, compare_role
@@ -2773,13 +2865,15 @@ export const getTreatmentFile = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.number() }).parse(d))
   .handler(async ({ data }) => {
     const { q } = await import("./mysql.server");
-    const { requireUser } = await import("./auth.server");
-    await requireUser();
-    const [row] = await q<{ id: number; filename: string; mime: string; data: Buffer }>(
-      "SELECT id, filename, mime, data FROM treatment_files WHERE id=? LIMIT 1",
+    const { requireUser, logAudit } = await import("./auth.server");
+    const user = await requireUser();
+    const [row] = await q<{ id: number; treatment_id: number; filename: string; mime: string; data: Buffer }>(
+      "SELECT id, treatment_id, filename, mime, data FROM treatment_files WHERE id=? LIMIT 1",
       [data.id],
     );
     if (!row) return null;
+    await assertTreatmentAccess(user, row.treatment_id);
+    await logAudit("download", "treatment_file", row.id, { treatment_id: row.treatment_id });
     return {
       id: row.id,
       filename: row.filename,
@@ -2808,6 +2902,10 @@ export const uploadTreatmentFile = createServerFn({ method: "POST" })
     assertSameOrigin();
     await requireUser(["admin", "dentist"]);
     await ensureTreatmentColumns();
+    const mime = data.mime.toLowerCase().split(";")[0].trim();
+    if (!ALLOWED_TREATMENT_MIMES.has(mime)) {
+      throw new Error("Unsupported file type");
+    }
     const buf = Buffer.from(data.data_base64, "base64");
     if (buf.byteLength === 0 || buf.byteLength > MAX_FILE_BYTES) {
       throw new Error(`File too large (max ${MAX_FILE_BYTES / 1024 / 1024} MB)`);
@@ -2819,7 +2917,7 @@ export const uploadTreatmentFile = createServerFn({ method: "POST" })
         data.treatment_id,
         data.kind,
         data.filename,
-        data.mime,
+        mime,
         buf.byteLength,
         data.note ?? null,
         buf,
@@ -3106,7 +3204,7 @@ export const updateDohClinicSettings = createServerFn({ method: "POST" })
   });
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
-const ALLOWED_LOGO_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/svg+xml"]);
+const ALLOWED_LOGO_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const brandingSettingsSchema = z.object({
   app_name_en: z.string().max(200).optional().nullable(),
@@ -3127,39 +3225,44 @@ const clinicProfileSchema = z.object({
 });
 
 export const getBrandingSettings = createServerFn({ method: "GET" }).handler(async () => {
-  const { q } = await import("./mysql.server");
-  const { ensureBrandingColumns } = await import("./schema.server");
-  await ensureBrandingColumns();
-  const rows = await q<{
-    app_name_en: string | null;
-    app_name_ar: string | null;
-    app_tagline_en: string | null;
-    app_tagline_ar: string | null;
-    logo_mime: string | null;
-    logo_data: Buffer | null;
-  }>(
-    `SELECT app_name_en, app_name_ar, app_tagline_en, app_tagline_ar, logo_mime, logo_data
-     FROM clinic_settings WHERE id = 1 LIMIT 1`,
-  );
-  const row = rows[0];
-  if (!row) {
-    return {
-      app_name_en: null,
-      app_name_ar: null,
-      app_tagline_en: null,
-      app_tagline_ar: null,
-      logo_mime: null,
-      logo_base64: null,
-    };
-  }
-  return {
-    app_name_en: row.app_name_en,
-    app_name_ar: row.app_name_ar,
-    app_tagline_en: row.app_tagline_en,
-    app_tagline_ar: row.app_tagline_ar,
-    logo_mime: row.logo_mime,
-    logo_base64: row.logo_data ? Buffer.from(row.logo_data).toString("base64") : null,
+  const empty = {
+    app_name_en: null,
+    app_name_ar: null,
+    app_tagline_en: null,
+    app_tagline_ar: null,
+    logo_mime: null,
+    logo_base64: null,
   };
+
+  try {
+    const { q } = await import("./mysql.server");
+    const { ensureBrandingColumns } = await import("./schema.server");
+    await ensureBrandingColumns();
+    const rows = await q<{
+      app_name_en: string | null;
+      app_name_ar: string | null;
+      app_tagline_en: string | null;
+      app_tagline_ar: string | null;
+      logo_mime: string | null;
+      logo_data: Buffer | null;
+    }>(
+      `SELECT app_name_en, app_name_ar, app_tagline_en, app_tagline_ar, logo_mime, logo_data
+       FROM clinic_settings WHERE id = 1 LIMIT 1`,
+    );
+    const row = rows[0];
+    if (!row) return empty;
+
+    return {
+      app_name_en: row.app_name_en,
+      app_name_ar: row.app_name_ar,
+      app_tagline_en: row.app_tagline_en,
+      app_tagline_ar: row.app_tagline_ar,
+      logo_mime: row.logo_mime,
+      logo_base64: row.logo_data ? Buffer.from(row.logo_data).toString("base64") : null,
+    };
+  } catch {
+    return empty;
+  }
 });
 
 export const updateBrandingSettings = createServerFn({ method: "POST" })
@@ -3185,7 +3288,7 @@ export const updateBrandingSettings = createServerFn({ method: "POST" })
       }
       const mime = data.logo_mime ?? "image/png";
       if (!ALLOWED_LOGO_MIMES.has(mime)) {
-        throw new Error("Unsupported image type. Use PNG, JPEG, WebP, or SVG.");
+        throw new Error("Unsupported image type. Use PNG, JPEG, or WebP.");
       }
     }
 
@@ -3238,7 +3341,9 @@ export const updateBrandingSettings = createServerFn({ method: "POST" })
 
 export const getClinicProfileSettings = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("./mysql.server");
+  const { requireUser } = await import("./auth.server");
   const { ensureBrandingColumns } = await import("./schema.server");
+  await requireUser();
   await ensureBrandingColumns();
   const [row] = await q<{
     legal_name: string | null;
@@ -3678,7 +3783,14 @@ export const bulkInvoiceAction = createServerFn({ method: "POST" })
 // ============================================================
 // MIGRATION / SEED / ROLLBACK / BACKUP — see ./functions/system.functions.ts
 // NOTIFICATIONS — see ./functions/notifications.functions.ts
+// INSTALL — see ./functions/install.functions.ts
 // ============================================================
+export {
+  getInstallStatusFn,
+  testInstallConnectionFn,
+  completeInstallFn,
+} from "./functions/install.functions";
+
 export {
   getSchemaStatus,
   runFullMigration,

@@ -110,7 +110,9 @@ async function validateBookingSlot(data: {
 
 export const listAppointments = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("../mysql.server");
+  const { requireUser } = await import("../auth.server");
   const { ensureAppointmentFeatures } = await import("../appointment-features.server");
+  await requireUser();
   await ensureAppointmentFeatures();
   return q(
     `SELECT a.*, p.full_name AS patient_name, e.full_name AS dentist_name,
@@ -125,7 +127,9 @@ export const listAppointments = createServerFn({ method: "GET" }).handler(async 
 
 export const listTreatmentChairs = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("../mysql.server");
+  const { requireUser } = await import("../auth.server");
   const { ensureAppointmentFeatures } = await import("../appointment-features.server");
+  await requireUser();
   await ensureAppointmentFeatures();
   return q<{ id: number; name: string; name_ar: string | null; active: number; sort_order: number }>(
     `SELECT id, name, name_ar, active, sort_order FROM treatment_chairs
@@ -325,7 +329,9 @@ export const getDentistsAvailability = createServerFn({ method: "POST" })
 
 export const listAppointmentWaitlist = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("../mysql.server");
+  const { requireUser } = await import("../auth.server");
   const { ensureAppointmentFeatures } = await import("../appointment-features.server");
+  await requireUser();
   await ensureAppointmentFeatures();
   return q(
     `SELECT w.*, p.full_name AS patient_name, p.phone AS patient_phone,

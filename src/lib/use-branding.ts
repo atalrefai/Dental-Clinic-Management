@@ -10,6 +10,7 @@ export function useBranding() {
     queryKey: ["branding-settings"],
     queryFn: () => getFn(),
     staleTime: 60_000,
+    retry: false,
   });
 
   const name =

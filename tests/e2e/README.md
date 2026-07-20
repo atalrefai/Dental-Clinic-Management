@@ -25,7 +25,7 @@ Playwright suites for the three requested behaviors:
    bunx playwright install chromium
    ```
 4. Set optional env vars:
-   - `E2E_BASE_URL` (defaults to `http://localhost:8080`)
+   - `E2E_BASE_URL` (defaults to `http://localhost:5173`)
    - `E2E_USER` / `E2E_PASS` (defaults to `admin` / `admin123`)
 
 ## Run

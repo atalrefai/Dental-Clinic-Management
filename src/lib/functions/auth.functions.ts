@@ -10,8 +10,12 @@ export const login = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { q } = await import("../mysql.server");
-    const { verifyPassword, createSession, assertSameOrigin, logAudit } = await import("../auth.server");
+    const {
+      verifyPassword, createSession, assertSameOrigin, logAudit,
+      assertLoginRateLimit, clearLoginRateLimit,
+    } = await import("../auth.server");
     assertSameOrigin();
+    assertLoginRateLimit();
     const username = data.username.trim();
     const rows = await q<{ id: number; password_hash: string; full_name: string; role: string; active: number }>(
       "SELECT id, password_hash, full_name, role, active FROM users WHERE username=? LIMIT 1",
@@ -28,12 +32,14 @@ export const login = createServerFn({ method: "POST" })
       return { ok: false as const, error: "Invalid credentials" };
     }
     await createSession(u.id);
+    clearLoginRateLimit();
     await logAudit("login", "user", u.id, { username, role: u.role });
     return { ok: true as const, user: { id: u.id, full_name: u.full_name, role: u.role } };
   });
 
 export const logout = createServerFn({ method: "POST" }).handler(async () => {
-  const { destroySession, logAudit } = await import("../auth.server");
+  const { destroySession, logAudit, assertSameOrigin } = await import("../auth.server");
+  assertSameOrigin();
   await logAudit("logout", "user", null);
   await destroySession();
   return { ok: true };
@@ -55,7 +61,7 @@ export const createUser = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({
       username: z.string().min(3),
-      password: z.string().min(6),
+      password: z.string().min(10),
       full_name: z.string().min(1),
       role: z.enum(["admin", "dentist", "receptionist", "accountant", "inventory"]),
     }).parse(d),
@@ -63,9 +69,11 @@ export const createUser = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { exec } = await import("../mysql.server");
     const { requireUser, hashPassword, assertSameOrigin, logAudit } = await import("../auth.server");
+    const { assertPasswordPolicy } = await import("../password-utils");
     const { ensureAdminEmployeeProfiles, ensureHrTables } = await import("../schema.server");
     assertSameOrigin();
     await requireUser(["admin"]);
+    assertPasswordPolicy(data.password);
     const hash = await hashPassword(data.password);
     const r = await exec(
       "INSERT INTO users (username, password_hash, full_name, role) VALUES (?,?,?,?)",
@@ -83,10 +91,11 @@ export const setUserActive = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.number(), active: z.boolean() }).parse(d))
   .handler(async ({ data }) => {
     const { exec } = await import("../mysql.server");
-    const { requireUser, assertSameOrigin, logAudit } = await import("../auth.server");
+    const { requireUser, assertSameOrigin, logAudit, invalidateAllUserSessions } = await import("../auth.server");
     assertSameOrigin();
     await requireUser(["admin"]);
     await exec("UPDATE users SET active=? WHERE id=?", [data.active ? 1 : 0, data.id]);
+    if (!data.active) await invalidateAllUserSessions(data.id);
     await logAudit(data.active ? "activate" : "deactivate", "user", data.id);
     return { ok: true };
   });
@@ -115,15 +124,18 @@ export const updateUserRole = createServerFn({ method: "POST" })
 
 export const resetUserPassword = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
-    z.object({ id: z.number(), password: z.string().min(6) }).parse(d),
+    z.object({ id: z.number(), password: z.string().min(10) }).parse(d),
   )
   .handler(async ({ data }) => {
     const { exec } = await import("../mysql.server");
-    const { requireUser, hashPassword, assertSameOrigin, logAudit } = await import("../auth.server");
+    const { requireUser, hashPassword, assertSameOrigin, logAudit, invalidateAllUserSessions } = await import("../auth.server");
+    const { assertPasswordPolicy } = await import("../password-utils");
     assertSameOrigin();
     await requireUser(["admin"]);
+    assertPasswordPolicy(data.password);
     const hash = await hashPassword(data.password);
     await exec("UPDATE users SET password_hash=? WHERE id=?", [hash, data.id]);
+    await invalidateAllUserSessions(data.id);
     await logAudit("password_reset", "user", data.id);
     return { ok: true };
   });

@@ -60,7 +60,13 @@ export async function requireUser(roles?: Role[]): Promise<SessionUser> {
   return u;
 }
 
+export async function invalidateAllUserSessions(userId: number): Promise<void> {
+  await exec("DELETE FROM sessions WHERE user_id = ?", [userId]);
+}
+
 export async function createSession(userId: number): Promise<string> {
+  // Rotate session: invalidate all prior sessions for this user (stolen cookie mitigation).
+  await invalidateAllUserSessions(userId);
   const sid = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   await exec(
@@ -89,16 +95,98 @@ export async function destroySession(): Promise<void> {
  * Origin on cross-origin POSTs; combined with SameSite=strict session cookies
  * this blocks cross-site request forgery without a token round-trip.
  */
-export function assertSameOrigin(): void {
+function requestHost(): string {
   const req = getRequest();
   const host = req.headers.get("host");
   if (!host) throw new Error("CSRF_NO_HOST");
+  return host.split(":")[0].toLowerCase();
+}
+
+function urlHostMatches(urlStr: string, host: string): boolean {
+  try {
+    return new URL(urlStr).host.split(":")[0].toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+export function assertSameOrigin(): void {
+  const req = getRequest();
+  const host = requestHost();
   const origin = req.headers.get("origin");
   const referer = req.headers.get("referer");
-  const expected = `//${host}`;
-  const originOk = origin ? origin.endsWith(expected) : false;
-  const refererOk = referer ? referer.includes(expected) : false;
+  const originOk = origin ? urlHostMatches(origin, host) : false;
+  const refererOk = referer ? urlHostMatches(referer, host) : false;
   if (!originOk && !refererOk) throw new Error("CSRF_ORIGIN_MISMATCH");
+}
+
+/** Non-throwing variant for HTTP route handlers. */
+export function isSameOriginRequest(): boolean {
+  try {
+    assertSameOrigin();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const installAttempts = new Map<string, { count: number; resetAt: number }>();
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+const INSTALL_MAX_ATTEMPTS = 8;
+
+function bumpRateLimit(
+  store: Map<string, { count: number; resetAt: number }>,
+  key: string,
+  max: number,
+  label: string,
+): void {
+  const now = Date.now();
+  const entry = store.get(key);
+  if (!entry || now >= entry.resetAt) {
+    store.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return;
+  }
+  entry.count++;
+  if (entry.count > max) {
+    throw new Error(`Too many ${label}. Try again later.`);
+  }
+}
+
+function clientIpKey(): string {
+  try {
+    const req = getRequest();
+    return (
+      req.headers.get("cf-connecting-ip") ||
+      req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
+      req.headers.get("x-real-ip") ||
+      "unknown"
+    );
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Simple in-memory login rate limit (per IP). */
+export function assertLoginRateLimit(): void {
+  bumpRateLimit(loginAttempts, clientIpKey(), LOGIN_MAX_ATTEMPTS, "login attempts");
+}
+
+export function clearLoginRateLimit(): void {
+  loginAttempts.delete(clientIpKey());
+}
+
+/** Rate limit install DB probing (per IP). */
+export function assertInstallRateLimit(): void {
+  bumpRateLimit(installAttempts, clientIpKey(), INSTALL_MAX_ATTEMPTS, "install attempts");
+}
+
+/** Block install RPCs after the app is fully installed. */
+export async function assertInstallAllowed(): Promise<void> {
+  const { getInstallStatus } = await import("./install.server");
+  const status = await getInstallStatus();
+  if (!status.needsInstall) throw new Error("FORBIDDEN");
 }
 
 /**

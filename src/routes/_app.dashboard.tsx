@@ -109,7 +109,7 @@ function Dashboard() {
       <Card>
         <div className="text-destructive font-medium">Database not initialized</div>
         <p className="text-sm text-muted-foreground mt-1">
-          Go to <a className="text-primary underline" href="/setup">System Setup</a> to initialize the database schema.
+          Go to <a className="text-primary underline" href="/setup">System Setup</a> to initialize the database schema, or complete <a className="text-primary underline" href="/install">first-time setup</a> if this is a new installation.
         </p>
       </Card>
     );

@@ -4,7 +4,8 @@ import { useState } from "react";
 import {
   createUser, listUsers, resetUserPassword, setUserActive, updateUserRole,
 } from "@/lib/dcms.functions";
-import { DEFAULT_RESET_PASSWORD, SYSTEM_ROLES, type SystemRole } from "@/lib/page-access";
+import { generateRandomPassword } from "@/lib/password-utils";
+import { SYSTEM_ROLES, type SystemRole } from "@/lib/page-access";
 import { useI18n } from "@/lib/i18n";
 import {
   Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Table,
@@ -50,8 +51,8 @@ export function UsersTab() {
   });
   const pwMut = useMutation({
     mutationFn: (d: { id: number; password: string }) => resetPw({ data: d }),
-    onSuccess: () => {
-      toast.success(t("password_reset_done").replace("{password}", DEFAULT_RESET_PASSWORD));
+    onSuccess: (_data, variables) => {
+      toast.success(t("password_reset_done").replace("{password}", variables.password));
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -96,9 +97,14 @@ export function UsersTab() {
               <td className="px-4 py-2.5 flex gap-2">
                 <Button
                   variant="ghost"
-                  title={`${t("reset_password")}: ${DEFAULT_RESET_PASSWORD}`}
+                  title={t("reset_password")}
                   disabled={pwMut.isPending}
-                  onClick={() => pwMut.mutate({ id: u.id, password: DEFAULT_RESET_PASSWORD })}
+                  onClick={() => {
+                    const password = generateRandomPassword();
+                    if (window.confirm(t("reset_password_confirm").replace("{password}", password))) {
+                      pwMut.mutate({ id: u.id, password });
+                    }
+                  }}
                 >
                   <Key size={14} />
                 </Button>
@@ -130,7 +136,7 @@ export function UsersTab() {
 function UserForm({ onCancel, onSubmit, submitting, t }: any) {
   const [f, setF] = useState({
     username: "",
-    password: DEFAULT_RESET_PASSWORD,
+    password: generateRandomPassword(),
     full_name: "",
     role: "receptionist",
   });
@@ -139,7 +145,7 @@ function UserForm({ onCancel, onSubmit, submitting, t }: any) {
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSubmit(f); }}>
       <Field label={t("full_name")}><Input required value={f.full_name} onChange={(e) => set("full_name", e.target.value)} /></Field>
       <Field label={t("username")}><Input required minLength={3} value={f.username} onChange={(e) => set("username", e.target.value)} /></Field>
-      <Field label={t("password")}><Input required type="password" minLength={6} value={f.password} onChange={(e) => set("password", e.target.value)} /></Field>
+      <Field label={t("password")}><Input required type="password" minLength={10} value={f.password} onChange={(e) => set("password", e.target.value)} /></Field>
       <Field label={t("role")}>
         <Select value={f.role} onChange={(e) => set("role", e.target.value)}>
           <option value="admin">{t("admin")}</option>

@@ -75,7 +75,9 @@ async function loadFamilyMembers(headId: number) {
 
 export const listPatients = createServerFn({ method: "GET" }).handler(async () => {
   const { q } = await import("../mysql.server");
+  const { requireUser } = await import("../auth.server");
   const { ensurePatientColumns } = await import("../schema.server");
+  await requireUser();
   await ensurePatientColumns();
   return q(
     "SELECT id, file_no, full_name, full_name_ar, phone, insurance_provider, insurance_no FROM patients ORDER BY full_name ASC LIMIT 500",
@@ -91,7 +93,9 @@ export const searchPatients = createServerFn({ method: "POST" })
   }).parse(d ?? {}))
   .handler(async ({ data }) => {
     const { q } = await import("../mysql.server");
+    const { requireUser } = await import("../auth.server");
     const { ensurePatientColumns } = await import("../schema.server");
+    await requireUser();
     await ensurePatientColumns();
     const pageSize = data.page_size;
     const offset = (data.page - 1) * pageSize;
